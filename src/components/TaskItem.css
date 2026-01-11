@@ -1,0 +1,235 @@
+.task-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 15px;
+  background: white;
+  border-radius: 12px;
+  border-right: 3px solid;
+  border: 1px solid #e0e0e0;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  gap: 12px;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
+}
+
+.task-item:hover {
+  transform: translateX(-5px);
+  box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
+}
+
+.task-item-content {
+  display: flex;
+  gap: 15px;
+  flex: 1;
+}
+
+.task-icon {
+  width: 50px;
+  height: 50px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.8rem;
+  flex-shrink: 0;
+}
+
+.task-details {
+  flex: 1;
+}
+
+.task-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 5px;
+  flex-wrap: wrap;
+}
+
+.task-type {
+  font-size: 1.2rem;
+  color: #333;
+  font-weight: 600;
+  margin: 0;
+}
+
+.badges {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.baby-badge,
+.shift-badge {
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: white;
+  white-space: nowrap;
+}
+
+.shift-badge {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.task-time {
+  font-size: 0.95rem;
+  color: #667eea;
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+
+.task-full-time {
+  font-size: 0.85rem;
+  color: #999;
+  margin-bottom: 8px;
+}
+
+.task-notes-section {
+  margin-top: 12px;
+}
+
+.task-notes-container {
+  margin-bottom: 8px;
+  padding: 12px;
+  background: white;
+  border-radius: 8px;
+  border-right: 3px solid #667eea;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
+}
+
+.task-notes-label {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #667eea;
+  margin-bottom: 6px;
+}
+
+.task-notes {
+  font-size: 0.95rem;
+  color: #333;
+  margin: 0;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.add-notes-hint {
+  margin-top: 8px;
+  padding: 8px 12px;
+  background: #f0f0f0;
+  color: #666;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  text-align: center;
+  border: 2px dashed #ccc;
+  transition: all 0.2s ease;
+}
+
+.task-item:hover .add-notes-hint {
+  background: #e8e8e8;
+  border-color: #667eea;
+  color: #667eea;
+}
+
+.task-notes-edit {
+  margin-top: 12px;
+  padding: 12px;
+  background: white;
+  border-radius: 8px;
+  border: 2px solid #667eea;
+}
+
+.task-notes-textarea {
+  width: 100%;
+  padding: 10px;
+  border: 2px solid #e0e0e0;
+  border-radius: 8px;
+  font-size: 0.95rem;
+  font-family: inherit;
+  resize: vertical;
+  min-height: 80px;
+  direction: rtl;
+  margin-bottom: 10px;
+}
+
+.task-notes-textarea:focus {
+  outline: none;
+  border-color: #667eea;
+}
+
+.task-notes-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+.save-notes-btn,
+.cancel-notes-btn {
+  padding: 8px 20px;
+  border: none;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.save-notes-btn {
+  background: #4caf50;
+  color: white;
+}
+
+.save-notes-btn:hover {
+  background: #45a049;
+  transform: translateY(-1px);
+}
+
+.cancel-notes-btn {
+  background: #f44336;
+  color: white;
+}
+
+.cancel-notes-btn:hover {
+  background: #da190b;
+  transform: translateY(-1px);
+}
+
+.task-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.delete-btn {
+  width: 35px;
+  height: 35px;
+  border: none;
+  background: #ff6b6b;
+  color: white;
+  border-radius: 50%;
+  font-size: 1.5rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.3s ease, transform 0.2s ease;
+  line-height: 1;
+  padding: 0;
+}
+
+.delete-btn:hover {
+  background: #ff5252;
+  transform: scale(1.1);
+}
+
+.delete-btn:active {
+  transform: scale(0.95);
+}
+

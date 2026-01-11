@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: baby-tasks-tracker
+    env: static
+    buildCommand: npm install && npm run build
+    staticPublishPath: ./dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+
