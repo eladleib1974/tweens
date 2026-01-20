@@ -634,6 +634,79 @@
   flex-wrap: wrap;
 }
 
+.summary-range {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.summary-range label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-weight: 600;
+  color: #444;
+  font-size: 0.85rem;
+}
+
+.range-input {
+  padding: 6px 8px;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  font-family: inherit;
+}
+
+.range-total {
+  font-weight: 700;
+  color: #333;
+  font-size: 0.9rem;
+}
+
+.summary-chart {
+  margin-top: 10px;
+  background: white;
+  border-radius: 10px;
+  padding: 10px 12px;
+  border: 1px solid #eee;
+}
+
+.chart-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 140px;
+  padding-top: 8px;
+}
+
+.chart-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 36px;
+}
+
+.chart-bar-fill {
+  width: 100%;
+  background: linear-gradient(180deg, #667eea, #764ba2);
+  border-radius: 6px 6px 2px 2px;
+  min-height: 4px;
+}
+
+.chart-label {
+  font-size: 0.7rem;
+  color: #666;
+}
+
+.chart-value {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #333;
+}
+
 .summary-chip {
   padding: 6px 10px;
   border-radius: 12px;
@@ -691,6 +764,14 @@
 
   .edit-actions {
     align-items: stretch;
+  }
+
+  .chart-bars {
+    height: 120px;
+  }
+
+  .chart-bar {
+    width: 30px;
   }
   
   .tasks-table th,

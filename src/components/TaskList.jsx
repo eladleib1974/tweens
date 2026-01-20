@@ -68,6 +68,14 @@ function TaskList({ tasks, allTasks, taskTypes, babies, shifts, selectedBabyFilt
     performedBy: '',
     notes: ''
   })
+  const [rangeStart, setRangeStart] = useState(() => {
+    const start = new Date()
+    start.setDate(start.getDate() - 6)
+    return start.toISOString().split('T')[0]
+  })
+  const [rangeEnd, setRangeEnd] = useState(() => {
+    return new Date().toISOString().split('T')[0]
+  })
   const formatTime = (isoString) => {
     const date = new Date(isoString)
     const today = new Date()
@@ -206,6 +214,50 @@ function TaskList({ tasks, allTasks, taskTypes, babies, shifts, selectedBabyFilt
   }
 
   const todayTasks = getTodayTasks()
+  const getLastDaysTasks = (days) => {
+    const start = new Date()
+    start.setHours(0, 0, 0, 0)
+    start.setDate(start.getDate() - (days - 1))
+    return allTasks.filter(task => {
+      const taskDate = new Date(task.timestamp)
+      return taskDate.getTime() >= start.getTime()
+    })
+  }
+
+  const getRangeTasks = (startStr, endStr) => {
+    if (!startStr || !endStr) return []
+    const start = new Date(startStr)
+    const end = new Date(endStr)
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return []
+    start.setHours(0, 0, 0, 0)
+    end.setHours(23, 59, 59, 999)
+    return allTasks.filter(task => {
+      const taskDate = new Date(task.timestamp)
+      return taskDate.getTime() >= start.getTime() && taskDate.getTime() <= end.getTime()
+    })
+  }
+
+  const getLast7DaysDaily = () => {
+    const days = []
+    for (let i = 6; i >= 0; i -= 1) {
+      const date = new Date()
+      date.setHours(0, 0, 0, 0)
+      date.setDate(date.getDate() - i)
+      const count = allTasks.filter(task => {
+        const taskDate = new Date(task.timestamp)
+        taskDate.setHours(0, 0, 0, 0)
+        return taskDate.getTime() === date.getTime()
+      }).length
+      const label = date.toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit' })
+      days.push({ label, count })
+    }
+    return days
+  }
+
+  const last7DaysTasks = getLastDaysTasks(7)
+  const rangeTasks = getRangeTasks(rangeStart, rangeEnd)
+  const last7Daily = getLast7DaysDaily()
+  const maxDaily = Math.max(1, ...last7Daily.map(d => d.count))
   const todayByBaby = babies.map(baby => ({
     id: baby.id,
     name: baby.name,
@@ -218,6 +270,50 @@ function TaskList({ tasks, allTasks, taskTypes, babies, shifts, selectedBabyFilt
     label: typeInfo.label,
     icon: typeInfo.icon,
     count: todayTasks.filter(t => t.type === typeKey).length
+  }))
+
+  const last7ByBaby = babies.map(baby => ({
+    id: baby.id,
+    name: baby.name,
+    color: baby.color,
+    count: last7DaysTasks.filter(t => t.babyId === baby.id).length
+  }))
+
+  const last7ByType = Object.entries(taskTypes).map(([typeKey, typeInfo]) => ({
+    key: typeKey,
+    label: typeInfo.label,
+    icon: typeInfo.icon,
+    count: last7DaysTasks.filter(t => t.type === typeKey).length
+  }))
+
+  const last7ByPerformer = Object.values(shifts).map(shift => ({
+    id: shift.id,
+    name: shift.name,
+    color: shift.color,
+    icon: shift.icon,
+    count: last7DaysTasks.filter(t => t.performedBy === shift.id).length
+  }))
+
+  const rangeByBaby = babies.map(baby => ({
+    id: baby.id,
+    name: baby.name,
+    color: baby.color,
+    count: rangeTasks.filter(t => t.babyId === baby.id).length
+  }))
+
+  const rangeByType = Object.entries(taskTypes).map(([typeKey, typeInfo]) => ({
+    key: typeKey,
+    label: typeInfo.label,
+    icon: typeInfo.icon,
+    count: rangeTasks.filter(t => t.type === typeKey).length
+  }))
+
+  const rangeByPerformer = Object.values(shifts).map(shift => ({
+    id: shift.id,
+    name: shift.name,
+    color: shift.color,
+    icon: shift.icon,
+    count: rangeTasks.filter(t => t.performedBy === shift.id).length
   }))
 
   const getBabyName = (babyId) => {
@@ -459,6 +555,91 @@ function TaskList({ tasks, allTasks, taskTypes, babies, shifts, selectedBabyFilt
               {todayByType.map(item => (
                 <span key={item.key} className="summary-chip">
                   {item.icon} {item.label}: {item.count}
+                </span>
+              ))}
+            </div>
+          </div>
+          <div className="summary-section">
+            <div className="summary-title">סיכום 7 ימים אחרונים (סה״כ: {last7DaysTasks.length})</div>
+            <div className="summary-items">
+              {last7ByBaby.map(item => (
+                <span key={item.id} className="summary-chip" style={{ borderColor: item.color }}>
+                  {item.name}: {item.count}
+                </span>
+              ))}
+            </div>
+            <div className="summary-items">
+              {last7ByType.map(item => (
+                <span key={item.key} className="summary-chip">
+                  {item.icon} {item.label}: {item.count}
+                </span>
+              ))}
+            </div>
+            <div className="summary-items">
+              {last7ByPerformer.map(item => (
+                <span key={item.id} className="summary-chip" style={{ borderColor: item.color }}>
+                  {item.icon} {item.name}: {item.count}
+                </span>
+              ))}
+            </div>
+            <div className="summary-chart">
+              <div className="summary-title">גרף יומי (7 ימים אחרונים)</div>
+              <div className="chart-bars">
+                {last7Daily.map((day) => (
+                  <div key={day.label} className="chart-bar">
+                    <div
+                      className="chart-bar-fill"
+                      style={{ height: `${Math.round((day.count / maxDaily) * 100)}%` }}
+                      title={`${day.label}: ${day.count}`}
+                    />
+                    <div className="chart-label">{day.label}</div>
+                    <div className="chart-value">{day.count}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="summary-section">
+            <div className="summary-title">סיכום לפי טווח תאריכים</div>
+            <div className="summary-range">
+              <label>
+                מתאריך:
+                <input
+                  type="date"
+                  value={rangeStart}
+                  onChange={(e) => setRangeStart(e.target.value)}
+                  className="range-input"
+                />
+              </label>
+              <label>
+                עד תאריך:
+                <input
+                  type="date"
+                  value={rangeEnd}
+                  onChange={(e) => setRangeEnd(e.target.value)}
+                  className="range-input"
+                />
+              </label>
+              <div className="range-total">סה״כ בטווח: {rangeTasks.length}</div>
+            </div>
+            <div className="summary-items">
+              {rangeByBaby.map(item => (
+                <span key={item.id} className="summary-chip" style={{ borderColor: item.color }}>
+                  {item.name}: {item.count}
+                </span>
+              ))}
+            </div>
+            <div className="summary-items">
+              {rangeByType.map(item => (
+                <span key={item.key} className="summary-chip">
+                  {item.icon} {item.label}: {item.count}
+                </span>
+              ))}
+            </div>
+            <div className="summary-items">
+              {rangeByPerformer.map(item => (
+                <span key={item.id} className="summary-chip" style={{ borderColor: item.color }}>
+                  {item.icon} {item.name}: {item.count}
                 </span>
               ))}
             </div>
