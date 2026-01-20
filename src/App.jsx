@@ -66,10 +66,42 @@ function App() {
   const [babies, setBabies] = useState(loadInitialBabies)
   const [selectedBabyFilter, setSelectedBabyFilter] = useState('all')
   const [selectedShiftFilter, setSelectedShiftFilter] = useState('all')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [lastDeletedTask, setLastDeletedTask] = useState(null)
   const [isSyncingFromFirebase, setIsSyncingFromFirebase] = useState(false)
   const [isInitialLoad, setIsInitialLoad] = useState(true)
   const [hasLoadedData, setHasLoadedData] = useState(false) // Prevent double loading in StrictMode
   const tasksRef = useRef([]) // Keep reference to current tasks for Firebase callback
+  const isDeletingRef = useRef(false) // Flag to prevent subscription from restoring deleted tasks
+  const lastDeleteTimeRef = useRef(0) // Track when last deletion occurred
+  const undoTimerRef = useRef(null)
+  
+  // Load deleted task IDs from localStorage on mount
+  const loadDeletedTaskIds = () => {
+    try {
+      const saved = localStorage.getItem('deletedTaskIds')
+      if (saved) {
+        const ids = JSON.parse(saved)
+        return new Set(ids)
+      }
+    } catch (e) {
+      console.error('Error loading deleted task IDs:', e)
+    }
+    return new Set()
+  }
+  
+  const deletedTaskIdsRef = useRef(loadDeletedTaskIds()) // Track deleted task IDs to prevent restoration
+  
+  // Save deleted task IDs to localStorage
+  const saveDeletedTaskIds = () => {
+    try {
+      const ids = Array.from(deletedTaskIdsRef.current)
+      localStorage.setItem('deletedTaskIds', JSON.stringify(ids))
+      console.log('💾 Saved deleted task IDs to localStorage:', ids.length, 'IDs')
+    } catch (e) {
+      console.error('Error saving deleted task IDs:', e)
+    }
+  }
 
   // Load tasks and babies on mount (only for Firebase sync and migration)
   useEffect(() => {
@@ -216,24 +248,79 @@ function App() {
           // Get current local tasks from ref (always up-to-date)
           const currentTasks = tasksRef.current
           
-          console.log('📡 Firebase update received:', firebaseTasks.length, 'tasks. Local has:', currentTasks.length)
+          // CRITICAL: Filter out any tasks that were deleted locally
+          // This prevents Firebase from restoring deleted tasks
+          const filteredFirebaseTasks = firebaseTasks.filter(task => {
+            const wasDeleted = deletedTaskIdsRef.current.has(task.id)
+            if (wasDeleted) {
+              console.log('🚫 Filtering out deleted task from Firebase:', task.id)
+            }
+            return !wasDeleted
+          })
+          
+          console.log('📡 Firebase update received:', firebaseTasks.length, 'tasks (after filtering deleted:', filteredFirebaseTasks.length, '). Local has:', currentTasks.length)
+          
+          // CRITICAL RULE: If local has fewer tasks than Firebase, it means a deletion occurred
+          // In this case, ALWAYS sync local state to Firebase, never merge Firebase back
+          if (currentTasks.length < filteredFirebaseTasks.length) {
+            console.log('🚫 Local has fewer tasks (deletion detected) - syncing local state to Firebase, NOT merging')
+            saveTasksToFirebase(currentTasks)
+            return // CRITICAL: Don't merge, just sync local to Firebase
+          }
+          
+          // CRITICAL: If we just deleted a task, prioritize local state
+          const timeSinceLastDelete = Date.now() - lastDeleteTimeRef.current
+          if (isDeletingRef.current || timeSinceLastDelete < 5000) {
+            console.log('⏭️ Recent deletion detected - prioritizing local state, not merging from Firebase')
+            
+            // Only merge truly new tasks from other devices (not deleted ones)
+            const firebaseTaskIds = new Set(filteredFirebaseTasks.map(t => t.id))
+            const localTaskIds = new Set(currentTasks.map(t => t.id))
+            const trulyNewTasks = filteredFirebaseTasks.filter(t => !localTaskIds.has(t.id))
+            
+            // Only add tasks that are very recent (likely from another device)
+            const now = Date.now()
+            const recentNewTasks = trulyNewTasks.filter(t => {
+              const taskTime = new Date(t.timestamp).getTime()
+              return (now - taskTime) < 300000 // Task created in last 5 minutes
+            })
+            
+            if (recentNewTasks.length > 0) {
+              console.log('✅ Adding new tasks from another device:', recentNewTasks.length)
+              const mergedTasks = [...currentTasks, ...recentNewTasks]
+              mergedTasks.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+              setIsSyncingFromFirebase(true)
+              tasksRef.current = mergedTasks
+              setTasks(mergedTasks)
+              localStorage.setItem('babyTasks', JSON.stringify(mergedTasks))
+              setTimeout(() => setIsSyncingFromFirebase(false), 100)
+            } else {
+              // No new tasks, just ensure Firebase is synced with local
+              if (currentTasks.length !== filteredFirebaseTasks.length) {
+                console.log('✅ Syncing local state to Firebase after deletion')
+                saveTasksToFirebase(currentTasks)
+              }
+            }
+            
+            return
+          }
           
           // Compare by task IDs to see which is newer
-          const firebaseTaskIds = new Set(firebaseTasks.map(t => t.id))
+          const firebaseTaskIds = new Set(filteredFirebaseTasks.map(t => t.id))
           const localTaskIds = new Set(currentTasks.map(t => t.id))
           
           // Check if Firebase has new tasks that local doesn't have
-          const hasNewTasks = firebaseTasks.some(t => !localTaskIds.has(t.id))
+          const hasNewTasks = filteredFirebaseTasks.some(t => !localTaskIds.has(t.id))
           // Check if local has tasks that Firebase doesn't have
           const hasLocalOnlyTasks = currentTasks.some(t => !firebaseTaskIds.has(t.id))
           
-          // If Firebase has new tasks, merge them
-          if (hasNewTasks || firebaseTasks.length > currentTasks.length) {
+          // If Firebase has new tasks, merge them (but exclude deleted ones)
+          if (hasNewTasks) {
             console.log('✅ Firebase has new tasks, merging...')
             
             // Merge: keep local tasks that Firebase doesn't have, add Firebase tasks
             const mergedTasks = [...currentTasks]
-            firebaseTasks.forEach(fbTask => {
+            filteredFirebaseTasks.forEach(fbTask => {
               const existingIndex = mergedTasks.findIndex(t => t.id === fbTask.id)
               if (existingIndex >= 0) {
                 // Task exists - keep the one with newer timestamp
@@ -244,7 +331,7 @@ function App() {
                   mergedTasks[existingIndex] = fbTask
                 }
               } else {
-                // New task from Firebase
+                // New task from Firebase (and not deleted)
                 mergedTasks.push(fbTask)
               }
             })
@@ -258,13 +345,13 @@ function App() {
             setTasks(mergedTasks)
             localStorage.setItem('babyTasks', JSON.stringify(mergedTasks))
             setTimeout(() => setIsSyncingFromFirebase(false), 100)
-          } else if (hasLocalOnlyTasks && currentTasks.length > firebaseTasks.length) {
+          } else if (hasLocalOnlyTasks && currentTasks.length > filteredFirebaseTasks.length) {
             // Local has tasks that Firebase doesn't have - sync to Firebase
             console.log('✅ Local has new tasks, syncing to Firebase')
             saveTasksToFirebase(currentTasks)
-          } else if (firebaseTasks.length === currentTasks.length && firebaseTasks.length > 0) {
+          } else if (filteredFirebaseTasks.length === currentTasks.length && filteredFirebaseTasks.length > 0) {
             // Same count - check if tasks are different (maybe updated)
-            const tasksChanged = firebaseTasks.some((fbTask, idx) => {
+            const tasksChanged = filteredFirebaseTasks.some((fbTask) => {
               const localTask = currentTasks.find(t => t.id === fbTask.id)
               if (!localTask) return true
               // Check if task was updated
@@ -274,9 +361,9 @@ function App() {
             if (tasksChanged) {
               console.log('✅ Tasks updated in Firebase, syncing...')
               setIsSyncingFromFirebase(true)
-              tasksRef.current = firebaseTasks // Update ref
-              setTasks(firebaseTasks)
-              localStorage.setItem('babyTasks', JSON.stringify(firebaseTasks))
+              tasksRef.current = filteredFirebaseTasks // Update ref
+              setTasks(filteredFirebaseTasks)
+              localStorage.setItem('babyTasks', JSON.stringify(filteredFirebaseTasks))
               setTimeout(() => setIsSyncingFromFirebase(false), 100)
             }
           }
@@ -429,6 +516,26 @@ function App() {
   }
 
   const deleteTask = (id) => {
+    const deletedTask = tasks.find(task => task.id === id)
+    if (deletedTask) {
+      setLastDeletedTask(deletedTask)
+      if (undoTimerRef.current) {
+        clearTimeout(undoTimerRef.current)
+      }
+      undoTimerRef.current = setTimeout(() => {
+        setLastDeletedTask(null)
+      }, 10000)
+    }
+
+    // Add to deleted tasks set to prevent restoration
+    deletedTaskIdsRef.current.add(id)
+    saveDeletedTaskIds() // Save to localStorage immediately
+    console.log('🗑️ Task marked as deleted:', id, 'Total deleted:', deletedTaskIdsRef.current.size)
+    
+    // Set deletion flag to prevent subscription from restoring the task
+    isDeletingRef.current = true
+    lastDeleteTimeRef.current = Date.now()
+    
     const updatedTasks = tasks.filter(task => task.id !== id)
     
     // Save to localStorage FIRST
@@ -437,11 +544,64 @@ function App() {
       console.log('✅ Saved after delete to localStorage. Remaining tasks:', updatedTasks.length)
       tasksRef.current = updatedTasks
       setTasks(updatedTasks)
-      saveTasksToFirebase(updatedTasks)
+      
+      // Save to Firebase immediately
+      saveTasksToFirebase(updatedTasks).then(() => {
+        console.log('✅ Deletion synced to Firebase')
+        // Keep flag for 5 seconds to ensure sync completes
+        setTimeout(() => {
+          isDeletingRef.current = false
+          console.log('✅ Deletion flag cleared')
+        }, 5000)
+      }).catch(error => {
+        console.error('❌ Error syncing deletion to Firebase:', error)
+        // Still clear flag after delay
+        setTimeout(() => {
+          isDeletingRef.current = false
+        }, 5000)
+      })
     } catch (error) {
       console.error('❌ Error saving after delete:', error)
       tasksRef.current = updatedTasks
       setTasks(updatedTasks)
+      // Clear flag even on error
+      setTimeout(() => {
+        isDeletingRef.current = false
+      }, 5000)
+    }
+  }
+
+  const undoDelete = () => {
+    if (!lastDeletedTask) return
+
+    // Remove from deleted set so Firebase updates won't filter it out
+    deletedTaskIdsRef.current.delete(lastDeletedTask.id)
+    saveDeletedTaskIds()
+
+    // Clear undo timer
+    if (undoTimerRef.current) {
+      clearTimeout(undoTimerRef.current)
+      undoTimerRef.current = null
+    }
+
+    // If task already exists, just clear the undo state
+    const alreadyExists = tasks.some(task => task.id === lastDeletedTask.id)
+    if (alreadyExists) {
+      setLastDeletedTask(null)
+      return
+    }
+
+    const restoredTasks = [lastDeletedTask, ...tasks]
+    restoredTasks.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+
+    try {
+      localStorage.setItem('babyTasks', JSON.stringify(restoredTasks))
+      tasksRef.current = restoredTasks
+      setTasks(restoredTasks)
+      saveTasksToFirebase(restoredTasks)
+      setLastDeletedTask(null)
+    } catch (error) {
+      console.error('❌ Error restoring deleted task:', error)
     }
   }
 
@@ -464,8 +624,37 @@ function App() {
     }
   }
 
+  const updateTask = (id, updates) => {
+    const updatedTasks = tasks.map(task =>
+      task.id === id ? { ...task, ...updates } : task
+    )
+
+    try {
+      localStorage.setItem('babyTasks', JSON.stringify(updatedTasks))
+      console.log('✅ Saved after task update to localStorage')
+      tasksRef.current = updatedTasks
+      setTasks(updatedTasks)
+      saveTasksToFirebase(updatedTasks)
+    } catch (error) {
+      console.error('❌ Error saving after task update:', error)
+      tasksRef.current = updatedTasks
+      setTasks(updatedTasks)
+    }
+  }
+
   const clearAllTasks = () => {
     if (window.confirm('האם אתה בטוח שברצונך למחוק את כל המשימות? פעולה זו לא ניתנת לביטול!')) {
+      // Mark all current tasks as deleted
+      tasks.forEach(task => {
+        deletedTaskIdsRef.current.add(task.id)
+      })
+      saveDeletedTaskIds() // Save to localStorage
+      console.log('🗑️ All tasks marked as deleted. Total deleted:', deletedTaskIdsRef.current.size)
+      
+      // Set deletion flag
+      isDeletingRef.current = true
+      lastDeleteTimeRef.current = Date.now()
+      
       // Clear from state and ref
       tasksRef.current = []
       setTasks([])
@@ -483,6 +672,15 @@ function App() {
         if (success) {
           console.log('✅ Cleared tasks from Firebase')
         }
+        // Clear flag after delay
+        setTimeout(() => {
+          isDeletingRef.current = false
+        }, 5000)
+      }).catch(error => {
+        console.error('❌ Error clearing Firebase:', error)
+        setTimeout(() => {
+          isDeletingRef.current = false
+        }, 5000)
       })
     }
   }
@@ -497,6 +695,20 @@ function App() {
   useEffect(() => {
     tasksRef.current = tasks
   }, [tasks])
+
+  const getBabyNameById = (babyId) => {
+    const baby = babies.find(b => b.id === babyId)
+    return baby ? baby.name : ''
+  }
+
+  const getShiftNameById = (shiftId) => {
+    const shift = SHIFTS[shiftId]
+    return shift ? shift.name : ''
+  }
+
+  const getTaskTypeLabel = (taskType) => {
+    return TASK_TYPES[taskType]?.label || ''
+  }
 
   // Debug: Log tasks state and ensure sync with localStorage
   useEffect(() => {
@@ -536,6 +748,20 @@ function App() {
     console.log('🔍 After shift filter:', filteredTasks.length, 'tasks')
   }
   
+  const normalizedSearch = searchQuery.trim().toLowerCase()
+  if (normalizedSearch) {
+    filteredTasks = filteredTasks.filter(task => {
+      const fields = [
+        getTaskTypeLabel(task.type),
+        task.notes || '',
+        getBabyNameById(task.babyId),
+        getShiftNameById(task.performedBy)
+      ]
+      return fields.some(field => field.toLowerCase().includes(normalizedSearch))
+    })
+    console.log('🔍 After search filter:', filteredTasks.length, 'tasks')
+  }
+
   console.log('🔍 Final filtered tasks:', filteredTasks.length, 'tasks')
 
   return (
@@ -569,7 +795,12 @@ function App() {
           onShiftFilterChange={setSelectedShiftFilter}
           onDeleteTask={deleteTask}
           onUpdateTaskNotes={updateTaskNotes}
+          onUpdateTask={updateTask}
           onClearAll={clearAllTasks}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          lastDeletedTask={lastDeletedTask}
+          onUndoDelete={undoDelete}
         />
       </main>
     </div>

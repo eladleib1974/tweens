@@ -53,12 +53,21 @@ const getCurrentShift = () => {
   return `${shiftHour.toString().padStart(2, '0')}:00`
 }
 
-function TaskList({ tasks, allTasks, taskTypes, babies, shifts, selectedBabyFilter, selectedShiftFilter, onBabyFilterChange, onShiftFilterChange, onDeleteTask, onUpdateTaskNotes, onClearAll }) {
+function TaskList({ tasks, allTasks, taskTypes, babies, shifts, selectedBabyFilter, selectedShiftFilter, onBabyFilterChange, onShiftFilterChange, onDeleteTask, onUpdateTaskNotes, onUpdateTask, onClearAll, searchQuery, onSearchChange, lastDeletedTask, onUndoDelete }) {
   const [viewMode, setViewMode] = useState('normal') // 'normal' or 'shift'
   const [selectedShiftTime, setSelectedShiftTime] = useState(getCurrentShift()) // Start with current shift
   const [customHour, setCustomHour] = useState('')
   const [customMinute, setCustomMinute] = useState('')
   const [showCustomTime, setShowCustomTime] = useState(false)
+  const [editingTaskId, setEditingTaskId] = useState(null)
+  const [editForm, setEditForm] = useState({
+    date: '',
+    time: '',
+    type: '',
+    babyId: '',
+    performedBy: '',
+    notes: ''
+  })
   const formatTime = (isoString) => {
     const date = new Date(isoString)
     const today = new Date()
@@ -92,7 +101,124 @@ function TaskList({ tasks, allTasks, taskTypes, babies, shifts, selectedBabyFilt
     }) + ` ${timeStr}`
   }
 
-  const allTasksEmpty = tasks.length === 0
+  const getDateInputValue = (isoString) => {
+    const date = new Date(isoString)
+    return date.toISOString().split('T')[0]
+  }
+
+  const getTimeInputValue = (isoString) => {
+    const date = new Date(isoString)
+    const hours = date.getHours().toString().padStart(2, '0')
+    const minutes = date.getMinutes().toString().padStart(2, '0')
+    return `${hours}:${minutes}`
+  }
+
+  const startEditTask = (task) => {
+    setEditingTaskId(task.id)
+    setEditForm({
+      date: getDateInputValue(task.timestamp),
+      time: getTimeInputValue(task.timestamp),
+      type: task.type,
+      babyId: task.babyId,
+      performedBy: task.performedBy,
+      notes: task.notes || ''
+    })
+  }
+
+  const cancelEditTask = () => {
+    setEditingTaskId(null)
+    setEditForm({
+      date: '',
+      time: '',
+      type: '',
+      babyId: '',
+      performedBy: '',
+      notes: ''
+    })
+  }
+
+  const saveEditTask = () => {
+    if (!editingTaskId) return
+    if (!editForm.date || !editForm.time) return
+
+    const updatedTimestamp = new Date(`${editForm.date}T${editForm.time}:00`)
+    if (Number.isNaN(updatedTimestamp.getTime())) return
+
+    onUpdateTask(editingTaskId, {
+      timestamp: updatedTimestamp.toISOString(),
+      type: editForm.type,
+      babyId: editForm.babyId,
+      performedBy: editForm.performedBy,
+      notes: editForm.notes
+    })
+
+    cancelEditTask()
+  }
+
+  const escapeCsv = (value) => {
+    const safe = String(value ?? '')
+    if (safe.includes('"') || safe.includes(',') || safe.includes('\n')) {
+      return `"${safe.replace(/"/g, '""')}"`
+    }
+    return safe
+  }
+
+  const handleExportCsv = () => {
+    const exportTasks = tasks.length > 0 ? tasks : allTasks
+    if (!exportTasks || exportTasks.length === 0) return
+
+    const header = ['תאריך/שעה', 'סוג משימה', 'מי', 'מי ביצע', 'הערות', 'ISO']
+    const rows = exportTasks.map(task => {
+      const dateLabel = new Date(task.timestamp).toLocaleString('he-IL')
+      return [
+        dateLabel,
+        taskTypes[task.type]?.label || '',
+        getBabyName(task.babyId),
+        getShiftName(task.performedBy),
+        task.notes || '',
+        task.timestamp
+      ]
+    })
+
+    const csv = [header, ...rows].map(row => row.map(escapeCsv).join(',')).join('\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `baby-tasks-${new Date().toISOString().split('T')[0]}.csv`
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+  }
+
+  const allTasksEmpty = allTasks.length === 0
+  const noSearchResults = viewMode === 'normal' && tasks.length === 0 && allTasks.length > 0 && searchQuery.trim()
+
+  const getTodayTasks = () => {
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    return allTasks.filter(task => {
+      const taskDate = new Date(task.timestamp)
+      taskDate.setHours(0, 0, 0, 0)
+      return taskDate.getTime() === today.getTime()
+    })
+  }
+
+  const todayTasks = getTodayTasks()
+  const todayByBaby = babies.map(baby => ({
+    id: baby.id,
+    name: baby.name,
+    color: baby.color,
+    count: todayTasks.filter(t => t.babyId === baby.id).length
+  }))
+
+  const todayByType = Object.entries(taskTypes).map(([typeKey, typeInfo]) => ({
+    key: typeKey,
+    label: typeInfo.label,
+    icon: typeInfo.icon,
+    count: todayTasks.filter(t => t.type === typeKey).length
+  }))
 
   const getBabyName = (babyId) => {
     const baby = babies.find(b => b.id === babyId)
@@ -262,6 +388,32 @@ function TaskList({ tasks, allTasks, taskTypes, babies, shifts, selectedBabyFilt
             תצוגת משמרת
           </button>
           </div>
+          <div className="search-box">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              className="search-input"
+              placeholder="חיפוש לפי הערות / סוג / תינוק / מבצע"
+            />
+            {searchQuery && (
+              <button
+                className="search-clear-btn"
+                onClick={() => onSearchChange('')}
+                title="נקה חיפוש"
+              >
+                ×
+              </button>
+            )}
+          </div>
+          <button
+            className="export-btn"
+            onClick={handleExportCsv}
+            disabled={allTasks.length === 0}
+            title="ייצוא לקובץ CSV"
+          >
+            ⬇️ ייצוא CSV
+          </button>
           {allTasks.length > 0 && (
             <button
               className="clear-all-btn"
@@ -277,6 +429,42 @@ function TaskList({ tasks, allTasks, taskTypes, babies, shifts, selectedBabyFilt
           )}
         </div>
       </div>
+
+      {lastDeletedTask && (
+        <div className="undo-banner">
+          <div className="undo-text">
+            המשימה נמחקה: {taskTypes[lastDeletedTask.type]?.label || 'משימה'} · {getBabyName(lastDeletedTask.babyId)}
+          </div>
+          <button className="undo-btn" onClick={onUndoDelete}>
+            בטל מחיקה
+          </button>
+        </div>
+      )}
+
+      {allTasks.length > 0 && (
+        <div className="daily-summary">
+          <div className="summary-section">
+            <div className="summary-title">סיכום היום לפי תינוק</div>
+            <div className="summary-items">
+              {todayByBaby.map(item => (
+                <span key={item.id} className="summary-chip" style={{ borderColor: item.color }}>
+                  {item.name}: {item.count}
+                </span>
+              ))}
+            </div>
+          </div>
+          <div className="summary-section">
+            <div className="summary-title">סיכום היום לפי סוג</div>
+            <div className="summary-items">
+              {todayByType.map(item => (
+                <span key={item.key} className="summary-chip">
+                  {item.icon} {item.label}: {item.count}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {viewMode === 'shift' && (
         <div className="shift-time-selector">
@@ -427,6 +615,11 @@ function TaskList({ tasks, allTasks, taskTypes, babies, shifts, selectedBabyFilt
           <p>אין משימות עדיין</p>
           <p className="empty-subtitle">הוסף משימה חדשה למעלה</p>
         </div>
+      ) : noSearchResults ? (
+        <div className="empty-state">
+          <p>אין תוצאות לחיפוש</p>
+          <p className="empty-subtitle">נסה לשנות את החיפוש או לנקות אותו</p>
+        </div>
       ) : viewMode === 'shift' ? (
         <div className="shift-table-wrapper">
           {(() => {
@@ -539,38 +732,122 @@ function TaskList({ tasks, allTasks, taskTypes, babies, shifts, selectedBabyFilt
                 return (
                   <tr key={task.id} className="task-row">
                     <td className="task-time-cell">
-                      <div className="time-display">{formatTime(task.timestamp)}</div>
+                      {editingTaskId === task.id ? (
+                        <div className="edit-time-group">
+                          <input
+                            type="date"
+                            value={editForm.date}
+                            onChange={(e) => setEditForm({ ...editForm, date: e.target.value })}
+                            className="edit-input"
+                          />
+                          <input
+                            type="time"
+                            value={editForm.time}
+                            onChange={(e) => setEditForm({ ...editForm, time: e.target.value })}
+                            className="edit-input"
+                          />
+                        </div>
+                      ) : (
+                        <div className="time-display">{formatTime(task.timestamp)}</div>
+                      )}
                     </td>
                     <td className="task-type-cell">
-                      <div className="task-type-badge" style={{ backgroundColor: taskType.color }}>
-                        <span className="task-icon">{taskType.icon}</span>
-                        <span className="task-label">{taskType.label}</span>
-                      </div>
+                      {editingTaskId === task.id ? (
+                        <select
+                          className="edit-select"
+                          value={editForm.type}
+                          onChange={(e) => setEditForm({ ...editForm, type: e.target.value })}
+                        >
+                          {Object.entries(taskTypes).map(([typeKey, typeInfo]) => (
+                            <option key={typeKey} value={typeKey}>
+                              {typeInfo.label}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <div className="task-type-badge" style={{ backgroundColor: taskType.color }}>
+                          <span className="task-icon">{taskType.icon}</span>
+                          <span className="task-label">{taskType.label}</span>
+                        </div>
+                      )}
                     </td>
                     <td className="task-baby-cell">
-                      <span className="baby-badge" style={{ backgroundColor: babyColor }}>
-                        {babyName}
-                      </span>
+                      {editingTaskId === task.id ? (
+                        <select
+                          className="edit-select"
+                          value={editForm.babyId}
+                          onChange={(e) => setEditForm({ ...editForm, babyId: e.target.value })}
+                        >
+                          {babies.map(baby => (
+                            <option key={baby.id} value={baby.id}>
+                              {baby.name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="baby-badge" style={{ backgroundColor: babyColor }}>
+                          {babyName}
+                        </span>
+                      )}
                     </td>
                     <td className="task-shift-cell">
-                      <span className="shift-badge" style={{ backgroundColor: shiftColor }}>
-                        {shiftIcon} {shiftName}
-                      </span>
+                      {editingTaskId === task.id ? (
+                        <select
+                          className="edit-select"
+                          value={editForm.performedBy}
+                          onChange={(e) => setEditForm({ ...editForm, performedBy: e.target.value })}
+                        >
+                          {Object.values(shifts).map(shift => (
+                            <option key={shift.id} value={shift.id}>
+                              {shift.name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="shift-badge" style={{ backgroundColor: shiftColor }}>
+                          {shiftIcon} {shiftName}
+                        </span>
+                      )}
                     </td>
                     <td className="task-notes-cell">
-                      <TaskNotesCell 
-                        task={task}
-                        onUpdateNotes={onUpdateTaskNotes}
-                      />
+                      {editingTaskId === task.id ? (
+                        <textarea
+                          className="edit-textarea"
+                          value={editForm.notes}
+                          onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
+                          rows="2"
+                        />
+                      ) : (
+                        <TaskNotesCell 
+                          task={task}
+                          onUpdateNotes={onUpdateTaskNotes}
+                        />
+                      )}
                     </td>
                     <td className="task-actions-cell">
-                      <button 
-                        onClick={() => onDeleteTask(task.id)} 
-                        className="delete-btn-small"
-                        title="מחק משימה"
-                      >
-                        ×
-                      </button>
+                      {editingTaskId === task.id ? (
+                        <div className="edit-actions">
+                          <button className="edit-save-btn" onClick={saveEditTask}>שמור</button>
+                          <button className="edit-cancel-btn" onClick={cancelEditTask}>ביטול</button>
+                        </div>
+                      ) : (
+                        <div className="row-actions">
+                          <button
+                            onClick={() => startEditTask(task)}
+                            className="edit-btn-small"
+                            title="ערוך משימה"
+                          >
+                            ✎
+                          </button>
+                          <button 
+                            onClick={() => onDeleteTask(task.id)} 
+                            className="delete-btn-small"
+                            title="מחק משימה"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 )
